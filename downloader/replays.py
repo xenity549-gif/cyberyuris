@@ -30,11 +30,14 @@ def fetch(url, tries=6):
         except urllib.error.HTTPError as e:
             if e.code in (403, 404):
                 raise
+            if k == 1:
+                print(f"BeatLeader answered {e.code}, waiting and trying again", flush=True)
             wait = float(e.headers.get("Retry-After") or 0) if (e.headers.get("Retry-After") or "").isdigit() else 0
             time.sleep(max(wait, 5 * 2 ** k if e.code == 429 else 2 ** k))
-        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+            print(f"Can't reach {url.split('/')[2]} ({getattr(e, 'reason', e)}), try {k + 1} of {tries}", flush=True)
             time.sleep(2 ** k)
-    raise RuntimeError("gave up after retries")
+    raise RuntimeError(f"can't reach {url.split('/')[2]}")
 
 
 class Rejected(Exception):
@@ -174,7 +177,7 @@ def download(out="data", players=500, total=30000, workers=4, per_map=40, min_fr
             have.add(sid)
             state["n"] += 1
             state["bytes"] += len(buf)
-            if state["n"] % 100 == 0:
+            if state["n"] % 20 == 0:
                 free = shutil.disk_usage(root).free / 1e9
                 mb = state["bytes"] / 1e6 / (time.time() - state["t"])
                 print(f"{state['n']} / {total} replays | {mb:.1f} MB/s | {free:.0f} GB free | rejected {dict(why.most_common(4))}",
@@ -188,6 +191,7 @@ def download(out="data", players=500, total=30000, workers=4, per_map=40, min_fr
     ids = json.loads(ladder.read_text()) if ladder.exists() else []
     if len(ids) < players:
         ids = []
+        print("Getting the player list", flush=True)
         for page in range(1, -(-players // 50) + 1):
             ids += [p["id"] for p in api(f"/players?sortBy=pp&order=desc&page={page}&count=50")["data"]]
         ladder.write_text(json.dumps(ids))
@@ -218,6 +222,7 @@ def download(out="data", players=500, total=30000, workers=4, per_map=40, min_fr
                 for rank, pid in enumerate(ids, 1):
                     if stop.is_set() or state["n"] >= total:
                         break
+                    print(f"Player {rank} of {len(ids)}", flush=True)
                     try:
                         rows = candidates(rank, pid)
                     except (urllib.error.HTTPError, RuntimeError, KeyError, ValueError) as e:
